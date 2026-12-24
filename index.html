@@ -1373,6 +1373,100 @@
       if (st.chs.length) render();
     })();
   </script>
+   <script id="tivox-v5-sync">
+    (function() {
+      const VOD = window.TVX_VOD;
+      let rawTxt = localStorage.getItem("tvx_m3u_raw") || "";
+
+      async function getCustomM3U(u) {
+        if (rawTxt && u === "__FILE__") return rawTxt;
+        const proxies = [
+          u,
+          "https://corsproxy.io?" + encodeURIComponent(u),
+          "https://allorigins.win" + encodeURIComponent(u),
+          "https://codetabs.com" + encodeURIComponent(u)
+        ];
+        for (let i = 0; i < proxies.length; i++) {
+          try {
+            const r = await fetch(proxies[i]);
+            if (r.ok) {
+              const t = await r.text();
+              if (t && (t.includes("#EXTM3U") || t.includes("#EXTINF"))) return t;
+            }
+          } catch (e) {}
+        }
+        return "";
+      }
+
+      const prevInit = window.init;
+      window.init = async function() {
+        await prevInit();
+        if (!st.custom && !rawTxt) return;
+        window.tvxToast("Sincronizando sua lista M3U...");
+        const txt = await getCustomM3U(rawTxt ? "__FILE__" : st.custom);
+        if (!txt) {
+          window.tvxToast("Link bloqueado pelo navegador. Use o botão Carregar Arquivo .M3U!");
+          return;
+        }
+        const liveList = window.parseM3U(txt, "Minha Lista") || [];
+        const seen = new Set(st.chs.map(function(c) { return c.url; }));
+        liveList.forEach(function(c) {
+          if (!seen.has(c.url)) { seen.add(c.url); st.chs.unshift(c); }
+        });
+        window.tvxToast("Sincronizado: " + VOD.movies.length + " filmes, " + Object.keys(VOD.series).length + " séries e " + liveList.length + " canais!");
+        render();
+      };
+
+      const prevRender = window.render;
+      window.render = function() {
+        prevRender();
+        if (st.tab === "cfg") {
+          const cards = document.querySelectorAll("#view .cfg-card");
+          const listCard = cards.item(2);
+          if (listCard && !listCard.querySelector("#b-m3u-file")) {
+            const fInp = document.createElement("input");
+            fInp.type = "file";
+            fInp.accept = ".m3u,.m3u8,text/plain";
+            fInp.style.display = "none";
+
+            const bFile = el("button", "btn btn-d", rawTxt ? "📂 Trocar Arquivo .M3U" : "📂 Carregar Arquivo .M3U");
+            bFile.id = "b-m3u-file";
+            bFile.dataset.f = "1";
+            bFile.onclick = function() { fInp.click(); };
+
+            fInp.onchange = function(e) {
+              const f = e.target.files && e.target.files[0];
+              if (!f) return;
+              const rd = new FileReader();
+              rd.onload = function() {
+                rawTxt = String(rd.result || "");
+                try { localStorage.setItem("tvx_m3u_raw", rawTxt); } catch (err) {}
+                st.custom = "__FILE__";
+                localStorage.setItem("tvx_m3u", st.custom);
+                st.tab = "home";
+                window.init();
+              };
+              rd.readAsText(f);
+            };
+
+            const btnClr = listCard.querySelectorAll("button").item(1);
+            if (btnClr) {
+              const oldClr = btnClr.onclick;
+              btnClr.onclick = function() {
+                rawTxt = "";
+                localStorage.removeItem("tvx_m3u_raw");
+                if (oldClr) oldClr();
+              };
+            }
+            listCard.append(fInp, bFile);
+          }
+        }
+      };
+
+      if (st.custom || rawTxt) window.init();
+    })();
+  </script>
+ 
 </body>
 </html>
 
