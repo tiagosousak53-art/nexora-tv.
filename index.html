@@ -1466,7 +1466,401 @@
       if (st.custom || rawTxt) window.init();
     })();
   </script>
- 
+   <style id="tivox-fix-final-css">
+    html,body,#app{height:100dvh!important;max-height:100dvh!important}
+    header{padding-top:calc(10px + env(safe-area-inset-top))!important;flex-shrink:0}
+    #hud{padding-top:calc(18px + env(safe-area-inset-top))!important;padding-bottom:calc(18px + env(safe-area-inset-bottom))!important}
+    @media(max-width:768px){#side{height:calc(58px + env(safe-area-inset-bottom))!important;padding-bottom:calc(4px + env(safe-area-inset-bottom))!important}}
+  </style>
+  <script id="tivox-fix-final-1">
+    window.TVX_STORE = {
+      db: function() {
+        return new Promise(function(res, rej) {
+          const r = indexedDB.open("tivox_v6_db", 1);
+          r.onupgradeneeded = function(e) { e.target.result.createObjectStore("kv"); };
+          r.onsuccess = function(e) { res(e.target.result); };
+          r.onerror = function() { rej(); };
+        });
+      },
+      put: async function(k, v) {
+        try {
+          const d = await this.db();
+          return new Promise(function(res) {
+            const tx = d.transaction("kv", "readwrite");
+            tx.objectStore("kv").put(v, k);
+            tx.oncomplete = function() { res(true); };
+            tx.onerror = function() { res(false); };
+          });
+        } catch (e) { return false; }
+      },
+      get: async function(k) {
+        try {
+          const d = await this.db();
+          return new Promise(function(res) {
+            const tx = d.transaction("kv", "readonly");
+            const q = tx.objectStore("kv").get(k);
+            q.onsuccess = function() { res(q.result || ""); };
+            q.onerror = function() { res(""); };
+          });
+        } catch (e) { return ""; }
+      },
+      del: async function(k) {
+        try {
+          const d = await this.db();
+          const tx = d.transaction("kv", "readwrite");
+          tx.objectStore("kv").delete(k);
+        } catch (e) {}
+      }
+    };
+
+    window.tvxOpenExternal = function(app) {
+      const VOD = window.TVX_VOD || {};
+      const u = VOD.activeItem ? VOD.activeItem.url : (st.idx >= 0 && st.chs[st.idx] ? st.chs[st.idx].url : "");
+      if (!u) return;
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const android = /Android/i.test(navigator.userAgent);
+
+      if (app === "outplayer" && !ios) {
+        if (window.tvxToast) window.tvxToast("Outplayer é exclusivo para iPhone/iPad.");
+        return;
+      }
+
+      let target = "";
+      if (app === "outplayer") {
+        target = "outplayer://" + u;
+      } else if (android) {
+        target = "intent://" + u.replace(/^https?:\/\//i, "") + "#Intent;package=org.videolan.vlc;type=video/*;scheme=" + (u.startsWith("https") ? "https" : "http") + ";end";
+      } else {
+        target = "vlc://" + u;
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(u).catch(function() {});
+      }
+
+      const a = document.createElement("a");
+      a.href = target;
+      a.rel = "noopener noreferrer";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      if (window.tvxToast) {
+        window.tvxToast("Abrindo no " + app.toUpperCase() + " (link também copiado)!");
+      }
+    };
+  </script>
+  <script id="tivox-fix-final-2">
+    (function() {
+      const VOD = window.TVX_VOD || { movies: [], series: {}, history: {}, activeItem: null, activeSeason: "1" };
+      VOD.limitM = 48;
+      VOD.limitS = 48;
+      VOD.limitC = 60;
+      window.TVX_VOD = VOD;
+
+      function toast(m) {
+        if (window.tvxToast) { window.tvxToast(m); return; }
+        let t = $("tvx-toast");
+        if (!t) {
+          t = el("div");
+          t.id = "tvx-toast";
+          t.style.cssText = "position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:#111116;border:1px solid #ff1e27;color:#fff;padding:9px 16px;border-radius:99px;font-size:12.5px;font-weight:700;z-index:130";
+          document.body.appendChild(t);
+        }
+        t.textContent = m;
+        t.style.display = "block";
+        clearTimeout(t._tmr);
+        t._tmr = setTimeout(function() { t.style.display = "none"; }, 3200);
+      }
+      window.tvxToast = toast;
+
+      function cleanTitle(s) {
+        return (s || "")
+          .replace(/\b(FHD|HD|SD|4K|UHD|H265|HEVC|DUB|LEG|DUBLADO|LEGENDADO|DUAL|NACIONAL|DUBLADA|LEGENDADA)\b/gi, "")
+          .replace(/[\[\(]\s*(19\d\d|20\d\d)\s*[\]\)]/g, "")
+          .replace(/\s{2,}/g, " ")
+          .trim();
+      }
+
+      function parseLineSeries(name, url, cat) {
+        const u = (url || "").toLowerCase();
+        const g = (cat || "").toLowerCase();
+        const regs = [
+          /^(.+?)\s*[-–:|]?\s*S(\d{1,2})\s*E(\d{1,3})/i,
+          /^(.+?)\s*[-–:|]?\s*(\d{1,2})\s*x\s*(\d{1,3})/i,
+          /^(.+?)\s*[-–:|]?\s*T(?:emp(?:orada)?)?\.?\s*(\d{1,2})\s*E(?:p(?:is[oó]dio)?)?\.?\s*(\d{1,3})/i,
+          /^(.+?)\s*[-–:|]\s*Ep(?:is[oó]dio)?\.?\s*(\d{1,3})/i
+        ];
+        for (let i = 0; i < regs.length; i++) {
+          const m = name.match(regs.at(i));
+          if (m) {
+            return {
+              ok: true,
+              series: cleanTitle(m.at(1)) || m.at(1).trim(),
+              season: m.at(3) ? String(parseInt(m.at(2), 10)) : "1",
+              ep: parseInt(m.at(3) || m.at(2) || "1", 10)
+            };
+          }
+        }
+        if (/\/series\//i.test(u) || /\b(s[eé]ries?|novelas?|animes?|doramas?|miniss[eé]ries?)\b/i.test(g)) {
+          return {
+            ok: true,
+            series: cleanTitle(name.replace(/\s*[-–]\s*.*$/, "")) || cleanTitle(name),
+            season: "1",
+            ep: 1
+          };
+        }
+        return { ok: false };
+      }
+
+      function splitOwnM3U(txt) {
+        VOD.movies = [];
+        VOD.series = {};
+        const live = [];
+        const seenM = new Set();
+        const seenL = new Set();
+        const lines = (txt || "").split(/\r?\n/);
+        let cur = null;
+
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines.at(i).trim();
+          if (!l) continue;
+          if (l.startsWith("#EXTINF:")) {
+            const id = (l.match(/tvg-id="([^"]*)"/i) || []).at(1) || "";
+            const lg = (l.match(/tvg-logo="([^"]*)"/i) || []).at(1) || "";
+            const gr = (l.match(/group-title="([^"]*)"/i) || []).at(1) || "Variedades";
+            const c = l.lastIndexOf(",");
+            const nm = c !== -1 ? l.slice(c + 1).trim() : "Sem Título";
+            cur = { id: id, name: nm, logo: lg, cat: gr, src: "Minha Lista", url: "" };
+          } else if (!l.startsWith("#") && /^https?:\/\//i.test(l) && cur) {
+            cur.url = l;
+            const u = l.toLowerCase();
+            const g = cur.cat.toLowerCase();
+            const sInfo = parseLineSeries(cur.name, l, cur.cat);
+
+            if (sInfo.ok) {
+              const k = sInfo.series.toLowerCase();
+              if (!VOD.series[k]) {
+                VOD.series[k] = { key: k, title: sInfo.series, genre: cur.cat, logo: cur.logo || "", seasons: {} };
+              } else if (!VOD.series[k].logo && cur.logo) {
+                VOD.series[k].logo = cur.logo;
+              }
+              if (!VOD.series[k].seasons[sInfo.season]) VOD.series[k].seasons[sInfo.season] = [];
+              VOD.series[k].seasons[sInfo.season].push({
+                type: "episode",
+                seriesKey: k,
+                seriesTitle: sInfo.series,
+                season: sInfo.season,
+                epNum: sInfo.ep,
+                title: "Episódio " + String(sInfo.ep).padStart(2, "0"),
+                logo: cur.logo || "",
+                url: l
+              });
+            } else if (/\.(mp4|mkv|avi|mov|m4v|webm)(\?|$)/i.test(u) || /\/movie\//i.test(u) || /\b(filmes?|movies?|vod|cinema|lan[cç]amentos)\b/i.test(g)) {
+              if (!seenM.has(l)) {
+                seenM.add(l);
+                const yr = (cur.name.match(/\b(19\d\d|20\d\d)\b/) || []).at(1) || "";
+                VOD.movies.push({ type: "movie", title: cleanTitle(cur.name) || cur.name, year: yr, genre: cur.cat, logo: cur.logo || "", url: l });
+              }
+            } else if (!seenL.has(l)) {
+              seenL.add(l);
+              live.push(cur);
+            }
+            cur = null;
+          }
+        }
+
+        Object.values(VOD.series).forEach(function(s) {
+          Object.keys(s.seasons).forEach(function(sn) {
+            s.seasons[sn].sort(function(a, b) { return a.epNum - b.epNum; });
+          });
+        });
+
+        return live;
+      }
+      window.tvxSplitOwnM3U = splitOwnM3U;
+    })();
+  </script>
+  <script id="tivox-fix-final-3">
+    (function() {
+      const VOD = window.TVX_VOD;
+
+      if ($("b-vlc")) $("b-vlc").onclick = function() { window.tvxOpenExternal("vlc"); };
+      if ($("b-out")) $("b-out").onclick = function() { window.tvxOpenExternal("outplayer"); };
+
+      async function syncOwnStorage() {
+        let txt = await window.TVX_STORE.get("own_m3u_txt");
+        const url = localStorage.getItem("tvx_own_link") || "";
+        if (!txt && url) {
+          const routes = [
+            url,
+            "https://corsproxy.io?" + encodeURIComponent(url),
+            "https://allorigins.win" + encodeURIComponent(url),
+            "https://codetabs.com" + encodeURIComponent(url)
+          ];
+          for (let i = 0; i < routes.length; i++) {
+            try {
+              const r = await fetch(routes.at(i));
+              if (r.ok) {
+                const t = await r.text();
+                if (t && t.includes("#EXTINF")) {
+                  txt = t;
+                  await window.TVX_STORE.put("own_m3u_txt", t);
+                  break;
+                }
+              }
+            } catch (e) {}
+          }
+        }
+        st.chs = st.chs.filter(function(c) { return c.src !== "Minha Lista"; });
+        if (!txt) {
+          VOD.movies = [];
+          VOD.series = {};
+          return;
+        }
+        const liveOnly = window.tvxSplitOwnM3U(txt);
+        const existing = new Set(st.chs.map(function(c) { return c.url; }));
+        liveOnly.forEach(function(c) {
+          if (!existing.has(c.url)) { existing.add(c.url); st.chs.unshift(c); }
+        });
+        window.tvxToast("Lista carregada: " + VOD.movies.length + " filmes, " + Object.keys(VOD.series).length + " séries e " + liveOnly.length + " canais!");
+      }
+
+      const prevInit6 = window.init;
+      window.init = async function() {
+        st.custom = "";
+        await prevInit6();
+        await syncOwnStorage();
+        render();
+      };
+
+      const prevRender6 = window.render;
+      window.render = function() {
+        const v = $("view");
+
+        if (st.tab === "all") {
+          v.innerHTML = "";
+          const list = st.chs.map(function(c, i) { return { c: c, i: i }; }).filter(function(item) {
+            const c = item.c;
+            if (st.cat === "Favoritos" && !st.favs.includes(c.url)) return false;
+            if (!["Todos", "Favoritos"].includes(st.cat) && !c.cat.toLowerCase().includes(st.cat.toLowerCase().slice(0, 5))) return false;
+            if (st.q && !c.name.toLowerCase().includes(st.q) && !c.cat.toLowerCase().includes(st.q)) return false;
+            return true;
+          });
+          const grid = el("div", "grid");
+          list.slice(0, VOD.limitC).forEach(function(x) { grid.appendChild(cardEl(x.c, x.i)); });
+          v.append(el("div", "sec-t", st.cat + " (" + list.length + ")"), grid);
+          if (list.length > VOD.limitC) {
+            const bm = el("button", "btn btn-r", "Carregar mais canais (" + (list.length - VOD.limitC) + " restantes)");
+            bm.style.marginTop = "14px";
+            bm.onclick = function() { VOD.limitC += 60; render(); };
+            v.appendChild(bm);
+          }
+          return;
+        }
+
+        if (st.tab === "movies" || st.tab === "series") {
+          v.innerHTML = "";
+          const isM = st.tab === "movies";
+          const all = isM ? VOD.movies : Object.values(VOD.series);
+          const filtered = all.filter(function(x) {
+            return !st.q || x.title.toLowerCase().includes(st.q) || (x.genre || "").toLowerCase().includes(st.q);
+          });
+          if (!all.length) {
+            const box = el("div", "cfg-card");
+            box.append(el("h3", "", isM ? "Filmes" : "Séries"), el("p", "vod-sub", "Adicione sua lista M3U em Configurações."));
+            v.appendChild(box);
+            return;
+          }
+          const lim = isM ? VOD.limitM : VOD.limitS;
+          const grid = el("div", "grid");
+          filtered.slice(0, lim).forEach(function(it) {
+            const c = el("div", "vod-card");
+            const p = el("div", "vod-poster");
+            if (it.logo) {
+              const im = el("img");
+              im.src = it.logo;
+              im.loading = "lazy";
+              im.onerror = function() { im.remove(); p.appendChild(el("div", "vod-fb", it.title)); };
+              p.appendChild(im);
+            } else {
+              p.appendChild(el("div", "vod-fb", it.title));
+            }
+            const inf = el("div", "vod-info");
+            inf.append(el("div", "vod-title", it.title), el("div", "vod-sub", isM ? (it.genre || "Filme") : (Object.keys(it.seasons).length + " temp.")));
+            c.append(p, inf);
+            c.onclick = function() {
+              if (window.playVod && isM) window.playVod(it);
+              else if (typeof openDetails === "function") openDetails(it, !isM);
+            };
+            grid.appendChild(c);
+          });
+          v.append(el("div", "sec-t", (isM ? "Filmes (" : "Séries (") + filtered.length + ")"), grid);
+          if (filtered.length > lim) {
+            const bm = el("button", "btn btn-r", "Carregar mais (" + (filtered.length - lim) + " restantes)");
+            bm.style.marginTop = "14px";
+            bm.onclick = function() { if (isM) VOD.limitM += 48; else VOD.limitS += 48; render(); };
+            v.appendChild(bm);
+          }
+          return;
+        }
+
+        prevRender6();
+
+        if (st.tab === "cfg") {
+          const cards = v.querySelectorAll(".cfg-card");
+          const listCard = cards.item(2);
+          if (listCard) {
+            const inp = listCard.querySelector("input.cfg-inp");
+            if (inp) inp.value = localStorage.getItem("tvx_own_link") || "";
+            const btns = listCard.querySelectorAll("button.btn");
+            if (btns.item(0)) {
+              btns.item(0).onclick = async function() {
+                localStorage.setItem("tvx_own_link", inp ? inp.value.trim() : "");
+                await window.TVX_STORE.del("own_m3u_txt");
+                st.tab = "home";
+                window.init();
+              };
+            }
+            if (btns.item(1)) {
+              btns.item(1).onclick = async function() {
+                localStorage.removeItem("tvx_own_link");
+                await window.TVX_STORE.del("own_m3u_txt");
+                VOD.movies = [];
+                VOD.series = {};
+                window.init();
+              };
+            }
+            if (!listCard.querySelector("#b-v6-file")) {
+              const fi = document.createElement("input");
+              fi.type = "file";
+              fi.accept = ".m3u,.m3u8,text/plain";
+              fi.style.display = "none";
+              const bf = el("button", "btn btn-d", "📂 Carregar Arquivo .M3U (Salva Permanente)");
+              bf.id = "b-v6-file";
+              bf.onclick = function() { fi.click(); };
+              fi.onchange = function(e) {
+                const f = e.target.files && e.target.files.item(0);
+                if (!f) return;
+                const rd = new FileReader();
+                rd.onload = async function() {
+                  await window.TVX_STORE.put("own_m3u_txt", String(rd.result || ""));
+                  localStorage.setItem("tvx_own_link", "");
+                  st.tab = "home";
+                  window.init();
+                };
+                rd.readAsText(f);
+              };
+              listCard.append(fi, bf);
+            }
+          }
+        }
+      };
+
+      syncOwnStorage().then(function() { render(); });
+    })();
+  </script>
+
 </body>
 </html>
 
