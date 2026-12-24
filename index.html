@@ -588,5 +588,203 @@
 
     init();
   </script>
+    <style id="tivox-v2-theme">
+    .q-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin-bottom:22px}
+    .q-tile{background:#16161e;border:2px solid rgba(255,255,255,.08);border-radius:12px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;text-align:center}
+    .q-tile.act{background:linear-gradient(145deg,#e50914,#9c050d);border-color:#ff1e27}
+    .q-tile span{font-size:20px}
+    .s-foot{padding-top:10px;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:8px;font-size:11px;line-height:1.3;margin-top:8px}
+    .cfg-wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+    .cfg-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.08)}
+    .cfg-pill{background:#e50914;color:#fff;padding:6px 16px;border-radius:99px;font-size:12px;font-weight:800;letter-spacing:.8px}
+    .cfg-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+    .cfg-col{display:flex;flex-direction:column;gap:14px}
+    .cfg-card{background:#101016;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+    .cfg-card h3{font-size:13px;font-weight:800;letter-spacing:.6px;color:#fff;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.08)}
+    .cfg-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:#e4e4e7;padding:4px 0}
+    .sw{width:40px;height:22px;border-radius:99px;background:#27272f;border:1px solid rgba(255,255,255,.12);position:relative;cursor:pointer;flex-shrink:0}
+    .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+    .sw.on{background:#e50914;border-color:#ff1e27}.sw.on::after{left:20px}
+    @media(max-width:900px){.cfg-cols{grid-template-columns:1fr}.q-grid{grid-template-columns:repeat(4,1fr)}}
+    @media(max-width:768px){.s-foot{display:none}}
+  </style>
+  <script>
+    (function() {
+      const side = document.getElementById("side");
+      const sList = side && side.querySelector(".s-list");
+      if (sList && !sList.querySelector('[data-cat="Documentários"]')) {
+        const extra = [
+          ["Documentários", "🎬 Documentários"],
+          ["Variedades", "🎭 Variedades"],
+          ["Entretenimento", "✨ Entretenimento"]
+        ];
+        const favBtn = sList.querySelector('[data-cat="Favoritos"]');
+        extra.forEach(function(pair) {
+          const b = el("button", "s-btn", pair[1]);
+          b.dataset.f = "1";
+          b.dataset.cat = pair[0];
+          if (favBtn) sList.insertBefore(b, favBtn);
+          else sList.appendChild(b);
+        });
+      }
+      if (side && !side.querySelector(".s-foot")) {
+        const foot = el("div", "s-foot");
+        const ic = el("div", "play-ic", "▶");
+        ic.style.cssText = "width:26px;height:26px;font-size:11px";
+        const tx = el("div");
+        tx.appendChild(el("strong", "", "TIVOX TV"));
+        tx.appendChild(el("div", "", "Sua TV, sem limites!"));
+        tx.lastChild.style.color = "#a1a1aa";
+        foot.append(ic, tx);
+        side.appendChild(foot);
+      }
+
+      const oldRender = window.render;
+      window.render = function() {
+        const v = $("view");
+        if (st.tab === "cfg") {
+          v.innerHTML = "";
+          const wrap = el("div", "cfg-wrap");
+          const head = el("div", "cfg-head");
+          const bBox = el("div");
+          bBox.style.cssText = "display:flex;align-items:center;gap:10px";
+          bBox.append(el("div", "play-ic", "▶"), el("strong", "", "TIVOX TV"));
+          const rBox = el("div");
+          rBox.style.cssText = "display:flex;align-items:center;gap:10px";
+          const bBack = el("button", "btn btn-d", "← Voltar");
+          bBack.dataset.f = "1";
+          bBack.onclick = function() { st.tab = "home"; render(); };
+          rBox.append(el("span", "cfg-pill", "CONFIGURAÇÕES"), bBack);
+          head.append(bBox, rBox);
+          wrap.appendChild(head);
+
+          const cols = el("div", "cfg-cols");
+          const col1 = el("div", "cfg-col");
+          const col2 = el("div", "cfg-col");
+          const col3 = el("div", "cfg-col");
+
+          function makeSw(label, active, onClick) {
+            const r = el("div", "cfg-row");
+            r.appendChild(el("span", "", label));
+            const sw = el("button", "sw" + (active ? " on" : ""));
+            sw.dataset.f = "1";
+            sw.onclick = onClick;
+            r.appendChild(sw);
+            return r;
+          }
+
+          const cRep = el("div", "cfg-card");
+          cRep.appendChild(el("h3", "", "📺 REPRODUÇÃO"));
+          const qRow = el("div", "cfg-row");
+          qRow.append(el("span", "", "Qualidade de vídeo"), el("span", "", "Automática / HD"));
+          cRep.appendChild(qRow);
+          cRep.appendChild(makeSw("Rota Anti-CORS (Android/Web)", st.antiCors, function() {
+            st.antiCors = !st.antiCors;
+            localStorage.setItem("tvx_cors", st.antiCors ? "1" : "0");
+            render();
+          }));
+          cRep.appendChild(makeSw("Reconexão automática", true, function() {}));
+
+          const cApa = el("div", "cfg-card");
+          cApa.appendChild(el("h3", "", "🎛️ APARÊNCIA"));
+          cApa.appendChild(makeSw("Mostrar logotipos dos canais", true, function() {}));
+          cApa.appendChild(makeSw("Esconder controles automaticamente", true, function() {}));
+          col1.append(cRep, cApa);
+
+          const cCan = el("div", "cfg-card");
+          cCan.appendChild(el("h3", "", "📡 CANAIS E LISTAS M3U"));
+          const lRow = el("div", "cfg-row");
+          lRow.append(el("span", "", "Listas Grátis Ativas"), el("span", "", "Pluto • Plex • Next"));
+          lRow.lastChild.style.color = "#ff1e27";
+          cCan.appendChild(lRow);
+          cCan.appendChild(el("span", "", "Adicionar URL de Lista M3U personalizada:"));
+          const inp = el("input", "cfg-inp");
+          inp.placeholder = "Cole o link .m3u aqui";
+          inp.value = st.custom;
+          const bRow = el("div");
+          bRow.style.cssText = "display:flex;gap:8px;margin-top:4px";
+          const bSave = el("button", "btn btn-r", "Salvar e Atualizar");
+          bSave.dataset.f = "1";
+          bSave.onclick = function() {
+            st.custom = inp.value.trim();
+            localStorage.setItem("tvx_m3u", st.custom);
+            st.tab = "home";
+            init();
+          };
+          const bClr = el("button", "btn btn-d", "Limpar");
+          bClr.dataset.f = "1";
+          bClr.onclick = function() {
+            st.custom = "";
+            localStorage.removeItem("tvx_m3u");
+            init();
+          };
+          bRow.append(bSave, bClr);
+          cCan.append(inp, bRow);
+          col2.appendChild(cCan);
+
+          const cPri = el("div", "cfg-card");
+          cPri.appendChild(el("h3", "", "🛡️ PRIVACIDADE E SEGURANÇA"));
+          cPri.appendChild(makeSw("Controle parental", false, function() {}));
+          const fRow = el("div", "cfg-row");
+          fRow.appendChild(el("span", "", "Limpar favoritos salvos"));
+          const bFavClr = el("button", "btn btn-d", "Limpar");
+          bFavClr.style.padding = "5px 10px";
+          bFavClr.dataset.f = "1";
+          bFavClr.onclick = function() {
+            st.favs = [];
+            localStorage.removeItem("tvx_fav");
+            render();
+          };
+          fRow.appendChild(bFavClr);
+          cPri.appendChild(fRow);
+
+          const cSob = el("div", "cfg-card");
+          cSob.appendChild(el("h3", "", "ℹ️ SOBRE"));
+          const vRow = el("div", "cfg-row");
+          vRow.append(el("span", "", "Versão do aplicativo"), el("span", "", "TIVOX TV v2.0"));
+          const nRow = el("div", "cfg-row");
+          nRow.append(el("span", "", "Total de canais ao vivo"), el("span", "", st.chs.length + " canais"));
+          cSob.append(vRow, nRow);
+          col3.append(cPri, cSob);
+
+          cols.append(col1, col2, col3);
+          wrap.appendChild(cols);
+          v.appendChild(wrap);
+          return;
+        }
+
+        oldRender();
+
+        if (st.tab === "home" && st.cat === "Todos" && !st.q && st.chs.length) {
+          const hero = v.querySelector(".hero");
+          if (hero && !v.querySelector(".q-grid")) {
+            const qGrid = el("div", "q-grid");
+            const tiles = [
+              ["📺", "Canais Ao Vivo", "all", null, true],
+              ["⚽", "Esportes", null, "Esportes", false],
+              ["🧸", "Infantil", null, "Infantil", false],
+              ["📰", "Notícias", null, "Notícias", false],
+              ["🎵", "Música", null, "Música", false],
+              ["🎬", "Docs", null, "Documentários", false],
+              ["⭐", "Favoritos", null, "Favoritos", false],
+              ["⚙️", "Ajustes", "cfg", null, false]
+            ];
+            tiles.forEach(function(t) {
+              const btn = el("button", "q-tile" + (t[4] ? " act" : ""));
+              btn.dataset.f = "1";
+              if (t[2]) btn.dataset.tab = t[2];
+              if (t[3]) btn.dataset.cat = t[3];
+              btn.append(el("span", "", t[0]), document.createTextNode(t[1]));
+              qGrid.appendChild(btn);
+            });
+            hero.insertAdjacentElement("afterend", qGrid);
+          }
+        }
+      };
+
+      if (st.chs.length) render();
+    })();
+  </script>
+
 </body>
 </html>
